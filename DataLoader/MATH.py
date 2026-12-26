@@ -1,8 +1,6 @@
 import argparse
 import json
 import os
-import re
-from datasets import load_dataset
 
 
 def extract_final_answer(answer_text: str) -> str:
@@ -37,6 +35,8 @@ def extract_final_answer(answer_text: str) -> str:
     return inner[left + 1 : right].strip()
 
 if __name__ == "__main__":
+    from datasets import load_dataset
+
     parser = argparse.ArgumentParser(description="Download and save MATH dataset")
     parser.add_argument(
         "--save-dir",
@@ -51,7 +51,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     save_dir = os.path.abspath(os.path.expandvars(os.path.expanduser(args.save_dir)))
 
-    dataset = load_dataset("HuggingFaceH4/MATH")
+    dataset = load_dataset("HuggingFaceH4/MATH", "default")
 
     os.makedirs(save_dir, exist_ok=True)
     if os.path.isdir(save_dir) and os.listdir(save_dir):
@@ -72,7 +72,7 @@ if __name__ == "__main__":
         output_path = os.path.join(processed_dir, f"{split_name}.json")
         rows = []
         for item in split_data:
-            answer_text = item["solution"]
+            answer_text = item["solution"].replace(r"\fbox{", r"\boxed{")
             rows.append(
                 {
                     "question": item["problem"],

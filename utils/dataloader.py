@@ -116,7 +116,7 @@ class DataLoader:
 					raise ValueError(
 						f"Index {idx} out of range for {dataset_name}/{data_file}"
 					)
-				merged.append(rows[local_idx])
+				merged.append({**rows[local_idx], "source_dataset": dataset_name})
 
 		self.raw_data = merged
 

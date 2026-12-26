@@ -35,7 +35,7 @@ MODEL_PATH: str = env.get("BASEMODEL_DIR", "")
 SAVE_PATH: str = env.get("REF_SAVE", "")
 
 class train_config:
-    log_dir = "/workspace/logs/ref_logs/ref-1.5b"
+    log_dir = "/workspace/.runtime/logs/ref_train"
     
     cuda_use: bool = True
     batch_size: int = 2
@@ -145,7 +145,7 @@ if __name__ == "__main__":
         train_dataset=train_dataset,
         eval_dataset=val_dataset,
         peft_config=lora_config,
-        tokenizer=tokenizer,
+        processing_class=tokenizer,
         args=training_args,
     )
 

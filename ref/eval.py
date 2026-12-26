@@ -1,8 +1,7 @@
 import json
 import os
-import re
+import argparse
 from pathlib import Path
-from typing import List
 from tqdm import tqdm
 
 import torch
@@ -11,7 +10,7 @@ from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
 from utils.dataloader import DataLoader
-from utils.utils import extract_boxed_answer
+from ref.metrics import resolve_adapter, score, summarize
 
 def _load_env(env_path: Path) -> dict:
     env = {}
@@ -37,20 +36,16 @@ SPLIT_DIR: str = env.get("DATA_SPLIT_DIR", "/data_split")
 
 MODEL_PATH: str = env.get("BASEMODEL_DIR", "")
 SAVE_DIR: str = env.get("REF_SAVE", "")
-SAVE_PATH = os.path.join(SAVE_DIR, "checkpoint-138")
 
 class eval_config:
-    log_dir = "/workspace/logs/ref_logs/ref-1.5b"
+    log_dir = "/workspace/.runtime/logs/ref_eval"
     
     cuda_use: bool = True
     eval_batch_size: int = 16
-    max_length = 1024
     max_new_tokens = 256
 
     seed = 42
-    shuffle: bool = False
     transform: bool = True
-    transform_all_ans: bool = False
 
 
 def _get_compute_dtype() -> torch.dtype:
@@ -61,14 +56,22 @@ def _get_compute_dtype() -> torch.dtype:
     return torch.float32
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--split", choices=["SFT_VAL", "TEST"], default="SFT_VAL")
+    parser.add_argument("--checkpoint", default=env.get("REF_CHECKPOINT"))
+    parser.add_argument("--output-dir", type=Path)
+    args = parser.parse_args()
+    SAVE_PATH = resolve_adapter(SAVE_DIR, args.checkpoint)
+    print(f"Using SFT adapter: {SAVE_PATH}")
+    # Each raw row corresponds to one prediction, in original split order.
     val_loader = DataLoader(
         data_dir=DATA_DIR,
         split_dir=SPLIT_DIR,
-        data_type="SFT_VAL",
+        data_type=args.split,
         batch_size=eval_config.eval_batch_size,
-        shuffle=eval_config.shuffle,
+        shuffle=False,
         transform=eval_config.transform,
-        transform_all_ans=eval_config.transform_all_ans,
+        transform_all_ans=False,
         include_answer=False,
         seed=eval_config.seed,
     )
@@ -114,16 +117,14 @@ if __name__ == "__main__":
             add_generation_prompt=True,
         )
 
-    output_dir = Path(eval_config.log_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = args.output_dir or Path(eval_config.log_dir) / Path(SAVE_PATH).name / args.split
+    output_dir.mkdir(parents=True, exist_ok=False)
     output_path = output_dir / "predictions.jsonl"
 
     prompts_all = [_build_prompt(val_dataset[i]) for i in range(len(val_dataset))]
 
     flush_every = 25
     buffer = []
-    correct = 0
-    total = 0
     with output_path.open("w", encoding="utf-8") as f:
         for start in tqdm(range(0, len(val_dataset), eval_config.eval_batch_size)):
             end = min(start + eval_config.eval_batch_size, len(val_dataset))
@@ -132,28 +133,25 @@ if __name__ == "__main__":
                 prompts,
                 return_tensors="pt",
                 padding=True,
-                truncation=True,
-                max_length=eval_config.max_length,
+                add_special_tokens=False,
             )
             inputs = {k: v.to(model.device) for k, v in inputs.items()}
             with torch.no_grad():
                 generated = model.generate(
                     **inputs,
                     max_new_tokens=eval_config.max_new_tokens,
+                    do_sample=False,
+                    num_beams=1,
                     pad_token_id=tokenizer.pad_token_id,
                 )
-            pred_texts = tokenizer.batch_decode(generated, skip_special_tokens=True)
+            completions = generated[:, inputs["input_ids"].shape[1]:]
+            pred_texts = tokenizer.batch_decode(completions, skip_special_tokens=True)
             for offset, pred_text in enumerate(pred_texts):
                 idx = start + offset
-                pred_ans = extract_boxed_answer(pred_text) or pred_text.strip()
-                gold_text = val_answers[idx] if idx < len(val_answers) else ""
-                gold_ans = extract_boxed_answer(gold_text) or str(gold_text).strip()
-                is_correct = pred_ans == gold_ans
-                if is_correct:
-                    correct += 1
-                total += 1
+                pred_ans, gold_ans, is_correct = score(pred_text, val_answers[idx])
                 record = {
                     "index": idx,
+                    "dataset": val_loader.raw_data[idx]["source_dataset"],
                     "prediction": pred_text,
                     "predicted_answer": pred_ans,
                     "gold_answer": gold_ans,
@@ -166,20 +164,19 @@ if __name__ == "__main__":
         if buffer:
             f.write("\n".join(buffer) + "\n")
 
-    accuracy = correct / total if total else 0.0
+    with output_path.open(encoding="utf-8") as f:
+        summary = summarize(json.loads(line) for line in f)
+    summary.update(split=args.split, checkpoint=SAVE_PATH, max_new_tokens=eval_config.max_new_tokens,
+                   do_sample=False)
     summary_path = output_dir / "metrics_summary.json"
     with summary_path.open("w", encoding="utf-8") as f:
         json.dump(
-            {
-                "accuracy": accuracy,
-                "total": total,
-                "correct": correct,
-            },
+            summary,
             f,
             ensure_ascii=True,
             indent=2,
         )
 
-    print(f"Accuracy: {accuracy:.4f} ({correct}/{total})")
+    print(json.dumps(summary, indent=2))
     print(f"Saved results to: {output_path}")
     print(f"Saved summary to: {summary_path}")

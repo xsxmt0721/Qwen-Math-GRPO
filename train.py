@@ -15,6 +15,7 @@ from cppo_trainer import CPPOTrainer
 import matplotlib.pyplot as plt
 
 from utils.dataloader import DataLoader
+from ref.metrics import resolve_adapter
 from utils.utils import *
 
 def _load_env(env_path: Path) -> dict:
@@ -47,7 +48,6 @@ MODEL_PATH: str = env.get("BASEMODEL_DIR", "")
 SAVE_PATH: str = env.get("GRPO_SAVE", "")
 # 参考模型微调权重保存路径
 REF_DIR: str = env.get("REF_SAVE", "")
-REF_SAVE: str = os.path.join(REF_DIR, "checkpoint-138")
 # PRM 模型基座路径
 PRM_DIR: str = env.get("PRM_DIR", "")
 # PRM 微调权重保存路径
@@ -534,13 +534,14 @@ if __name__ == "__main__":
     )
 
     # 加载 SFT 微调后的 LoRA checkpoint 作为初始策略
-    if REF_SAVE and Path(REF_SAVE).exists():
+    if REF_DIR:
+        REF_SAVE = resolve_adapter(REF_DIR, env.get("REF_CHECKPOINT"))
         policy_model = PeftModel.from_pretrained(policy_model, REF_SAVE)
         # 将 SFT 学到的 LoRA 权重合并到基座中
         policy_model = policy_model.merge_and_unload()
         print(f"Merged SFT LoRA into GRPO policy model from: {REF_SAVE}")
     else:
-        print("Warning: REF_SAVE path not found, starting GRPO from base model")
+        print("REF_SAVE is empty, starting GRPO from base model")
 
     # 在 SFT 合并后的基座上应用新的 LoRA adapter 用于 GRPO 训练
     policy_model = prepare_model_for_kbit_training(policy_model)

@@ -1,10 +1,19 @@
 import argparse
 import json
 import os
-from datasets import load_dataset
+
+
+def normalize_answer(answer_text: str) -> tuple[str, str]:
+    prefix, marker, final = answer_text.rpartition("####")
+    if not marker or not final.strip():
+        raise ValueError("Missing GSM8K final answer after ####")
+    final = final.strip()
+    return f"{prefix.rstrip()}\nSo the answer is \\boxed{{{final}}}", final
 
 
 if __name__ == "__main__":
+    from datasets import load_dataset
+
     parser = argparse.ArgumentParser(description="Download and save GSM8K dataset")
     parser.add_argument(
         "--save-dir",
@@ -36,28 +45,15 @@ if __name__ == "__main__":
     processed_dir = os.path.join(save_dir, "processed")
     os.makedirs(processed_dir, exist_ok=True)
 
-    def extract_final_answer(answer_text: str) -> str:
-        marker = "####"
-        if marker in answer_text:
-            return answer_text.split(marker, 1)[1].strip()
-        return answer_text.strip()
-
-    def normalize_answer(answer_text: str, final_answer: str) -> str:
-        marker = "####"
-        if marker in answer_text:
-            prefix = answer_text.split(marker, 1)[0].rstrip()
-            return f"{prefix}\nSo the answer is \\box{{{final_answer}}}"
-        return f"{answer_text.rstrip()}\nSo the answer is \\box{{{final_answer}}}"
-
     for split_name, split_data in dataset.items():
         output_path = os.path.join(processed_dir, f"{split_name}.json")
         rows = []
         for item in split_data:
-            final_answer = extract_final_answer(item["answer"])
+            solution, final_answer = normalize_answer(item["answer"])
             rows.append(
                 {
                     "question": item["question"],
-                    "answer": [normalize_answer(item["answer"], final_answer)],
+                    "answer": [solution],
                     "final_answer": final_answer,
                 }
             )
