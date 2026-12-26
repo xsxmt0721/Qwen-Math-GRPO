@@ -12,29 +12,9 @@ import torch
 from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
+from utils.config import load_env
 from utils.dataloader import DataLoader
 from utils.utils import extract_boxed_answer
-
-
-# ═══════════════════════════════════════════════════════════════
-# 工具函数: 加载 .env
-# ═══════════════════════════════════════════════════════════════
-
-def _load_env(env_path: Path) -> dict:
-    """从 .env 文件解析键值对（与 train.py / test.py 保持一致）。"""
-    env = {}
-    if not env_path.exists():
-        return env
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.split("#", 1)[0].strip()
-        value = value.strip().strip('"').strip("'")
-        env[key] = value
-    return env
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -55,7 +35,7 @@ class presentation_config:
 
 def main():
     # ── 1. 加载 .env 配置 ──
-    env = _load_env(Path(__file__).parent / ".env")
+    env = load_env()
 
     DATA_DIR: str = env.get("DATA_DIR", "/data")
     SPLIT_DIR: str = env.get("DATA_SPLIT_DIR", "/workspace/logs/data_split")

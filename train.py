@@ -14,28 +14,15 @@ from cppo_trainer import CPPOTrainer
 
 import matplotlib.pyplot as plt
 
+from utils.config import load_env, log_dir as project_log_dir
 from utils.dataloader import DataLoader
 from ref.metrics import resolve_adapter
 from utils.utils import *
 
-def _load_env(env_path: Path) -> dict:
-    env = {}
-    if not env_path.exists():
-        return env
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.split("#", 1)[0].strip()
-        value = value.strip().strip('"').strip("'")
-        env[key] = value
-    return env
 
 os.environ["WANDB_MODE"] = "offline"
 
-env = _load_env(Path(__file__).parent / ".env")
+env = load_env()
 
 # 数据集路径
 DATA_DIR: str = env.get("DATA_DIR", "/data")
@@ -54,7 +41,7 @@ PRM_DIR: str = env.get("PRM_DIR", "")
 PRM_SAVE: str = env.get("PRM_SAVE", "")
 
 class train_config:
-    log_dir = "/workspace/logs/grpo_logs/cppo-1.5b-result-only"
+    log_dir = project_log_dir("grpo_logs/cppo-1.5b-result-only")
 
     # ── CPPO ──
     cppo_pruning_rate: float = 0.75   # pruning rate P ∈ [0,1); P>0 enables CPPO mode, P=0 = vanilla GRPO

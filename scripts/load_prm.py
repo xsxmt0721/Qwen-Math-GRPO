@@ -1,9 +1,16 @@
 import torch
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
-# 1. 定义容器内的模型路径
-# 注意：这里直接指向挂载后的绝对路径
-model_path = "/models/qwen2.5-1.5b-prm"
+import sys
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from utils.config import load_env
+
+
+model_path = load_env()["PRM_DIR"]
 
 def load_model():
     print(f"正在从 {model_path} 加载模型...")

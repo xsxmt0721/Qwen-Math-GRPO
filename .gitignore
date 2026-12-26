@@ -1,3 +1,4 @@
 .runtime/
+.env.windows
 __pycache__/
 *.py[cod]

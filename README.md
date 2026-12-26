@@ -1,6 +1,73 @@
 # 改良 GRPO 算法微调模型：数学推理任务
 
-## 先运行 SFT 参考实验
+## Windows 原生 Conda
+
+在 Windows x64 上使用 Anaconda PowerShell Prompt 或已初始化 Conda 的 PowerShell，进入仓库根目录。该配置面向 Qwen2.5-1.5B-Instruct，采用 Python 3.12、[PyTorch 2.9.0 CUDA 12.9](https://pytorch.org/get-started/previous-versions/)、[bitsandbytes 0.48.2](https://huggingface.co/docs/bitsandbytes/v0.48.2/en/installation)、Transformers 4.49.0 和 TRL 0.15.2。不需要 Docker、WSL、单独安装 CUDA Toolkit 或 vLLM。保留原有的 `requirements.txt` 给 Docker 使用。
+
+### 创建环境与检查
+
+```powershell
+conda env create -f environment-windows.yml
+conda activate qwen-math-win
+python -m pip check
+python -m scripts.check_env
+python -m unittest discover -s tests -v
+python -m scripts.quick_eval_ref
+```
+
+已创建环境时，从 `conda activate` 开始。首次安装需要从 PyTorch 官方站点下载约 3 GB 的 Windows GPU 安装包。若 PowerShell 无法激活，先打开 Miniconda Prompt 执行 `conda init powershell` 后重开终端，或直接使用 `conda run -n qwen-math-win python -m scripts.check_env`。
+
+没有 NVIDIA GPU 时，可做上述导入、测试、历史预测复核及数据预处理。训练需要支持 BF16 的 NVIDIA GPU 和兼容 CUDA 12.9 的驱动。在下载模型前运行以下检查。
+
+```powershell
+nvidia-smi
+python -m scripts.check_env --gpu
+```
+
+看到 `NF4 + LoRA: OK` 表示随机初始化的小型 Qwen2 模型完成了一步 4-bit 训练并更新了 LoRA 参数。此检查无需模型下载，不能据此推断完整模型所需的显存。
+
+### 准备数据与模型
+
+```powershell
+$env:HF_HOME = Join-Path $PWD ".runtime\cache\hf"
+python DataLoader/GMS8K.py --save-dir .runtime/data/GSM8K
+python DataLoader/MATH.py --save-dir .runtime/data/MATH
+hf download Qwen/Qwen2.5-1.5B-Instruct --local-dir .runtime/models/qwen2.5-1.5b-prm
+```
+
+已存在的 `processed/train.json` 和 `processed/test.json` 可以复用，跳过对应的导入命令。`--force` 会清空目标目录。默认使用已提交的题目划分，训练、验证、测试分别为 2,054、414、1,865 题。
+
+### 运行 SFT
+
+```powershell
+python -m ref.train --batch-size 1 --grad-accum-steps 8 --max-length 1024
+python -m ref.eval --split SFT_VAL --batch-size 1
+```
+
+训练和评测都可单独减小批量。显存不足时可以先试 `--max-length 512`，注意序列打包长度改变后需记录配置。4 GB 显存设备优先运行小模型检查，完整模型训练可能仍然超出显存。确定模型后用 `python -m ref.eval --split TEST --batch-size 1` 做最终测试。重跑同名评测时通过 `--output-dir .runtime/logs/ref_eval/run2` 指定新目录。
+
+### Windows 路径
+
+`utils/config.py` 在 Windows 自动转换容器目录，路径相对于仓库根目录解析。无需改动 Docker 共用的 `.env`。
+
+| 用途 | Windows 默认目录 |
+|---|---|
+| 数据、原始权重与训练检查点 | `.runtime/data`、`.runtime/models` |
+| 划分索引 | `logs/data_split` |
+| 新的训练、评测日志 | `.runtime/logs` |
+
+若要复用其他盘的文件，可在仓库根目录新建 UTF-8 的 `.env.windows`，只写需覆盖的键。该文件不会提交，也不会在 Linux 容器内生效。例如：
+
+```dotenv
+DATA_DIR=D:/MathRL/Data
+BASEMODEL_DIR=D:/MathRL/Models/qwen2.5-1.5b-prm
+PRM_DIR=D:/MathRL/Models/qwen2.5-1.5b-prm
+REF_SAVE=D:/MathRL/Models/sft-run-01
+```
+
+需要重划时先在 `.env.windows` 中设置 `DATA_SPLIT_DIR=.runtime/split`，再执行 `python -m scripts.data_split --data GSM8K MATH`，以保留仓库的历史索引。可用 `python -m scripts.check_env` 查看实际路径。切回 Docker 时请按下方 Linux 步骤操作。
+
+## Linux 或 WSL2 下使用 Docker
 
 以下命令在 Linux 或 WSL2 的 Bash 中执行，需安装 Docker、支持 `gpus: all` 的 Compose 和 NVIDIA GPU 容器运行环境。仓库使用 Qwen2.5-1.5B-Instruct，`.env` 的 `BASEMODEL_DIR` 和 `PRM_DIR` 共用同一份原始权重。默认镜像里的 Transformers 4.46.3 不支持 Qwen3.5。
 

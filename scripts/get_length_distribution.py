@@ -8,6 +8,7 @@ from pathlib import Path
 from tqdm import tqdm
 from transformers import AutoTokenizer
 
+from utils.config import load_env
 from reward.dataloader import BatchLoader, DataLoader
 from reward.utils import build_reward_prompt
 
@@ -19,22 +20,6 @@ class length_config:
 	seed = 42
 	shuffle = True
 	buckets = [256, 512, 1024, 1536, 2048]
-
-
-def _load_env(env_path: Path) -> dict:
-	env = {}
-	if not env_path.exists():
-		return env
-	for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-		line = raw_line.strip()
-		if not line or line.startswith("#") or "=" not in line:
-			continue
-		key, value = line.split("=", 1)
-		key = key.strip()
-		value = value.split("#", 1)[0].strip()
-		value = value.strip().strip('"').strip("'")
-		env[key] = value
-	return env
 
 
 def _set_seed(seed: int) -> None:
@@ -103,7 +88,7 @@ def _collect_lengths(loader: BatchLoader, tokenizer: AutoTokenizer, max_length: 
 
 
 if __name__ == "__main__":
-	env = _load_env(Path(__file__).parent.parent / ".env")
+	env = load_env()
 	_set_seed(length_config.seed)
 
 	loader = DataLoader(filter_think=True)

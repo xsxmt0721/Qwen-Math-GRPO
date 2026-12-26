@@ -22,6 +22,7 @@ from peft import PeftModel
 from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
+from utils.config import load_env, log_dir as project_log_dir
 from utils.dataloader import DataLoader
 from utils.utils import (
     build_prm_prompt,
@@ -30,7 +31,7 @@ from utils.utils import (
     slice_past,
     split_steps,
 )
-from train import _load_env, _predict_step_label
+from train import _predict_step_label
 
 
 # ═══════════════════════════════════════════════════════════════════════
@@ -52,7 +53,7 @@ def _save_json(path: Path, obj: Any) -> None:
 
 class test_config:
     # ── Paths ──
-    log_dir: str = "/workspace/logs/grpo_logs/cppo-1.5b-result-only"
+    log_dir: str = project_log_dir("grpo_logs/cppo-1.5b-result-only")
 
     # ── Data ──
     eval_batch_size: int = 4           # prompts per generation batch
@@ -176,7 +177,7 @@ def _build_source_boundaries(
 
 def evaluate() -> None:
     # ── Load environment ──
-    env = _load_env(Path(__file__).parent / ".env")
+    env = load_env()
     DATA_DIR: str = env.get("DATA_DIR", "/data")
     SPLIT_DIR: str = env.get("DATA_SPLIT_DIR", "/workspace/logs/data_split")
     MODEL_PATH: str = env.get("BASEMODEL_DIR", "")

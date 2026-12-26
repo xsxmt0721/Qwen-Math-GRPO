@@ -3,21 +3,13 @@ import json
 import os
 import random
 
+import sys
+from pathlib import Path
 
-def load_env(env_path: str) -> dict:
-	env = {}
-	with open(env_path, "r", encoding="utf-8") as f:
-		for line in f:
-			raw = line.strip()
-			if not raw or raw.startswith("#"):
-				continue
-			if "#" in raw:
-				raw = raw.split("#", 1)[0].strip()
-			if "=" not in raw:
-				continue
-			key, value = raw.split("=", 1)
-			env[key.strip()] = value.strip().strip("\"").strip("'")
-	return env
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from utils.config import load_env
 
 
 def load_json_list(path: str) -> list:

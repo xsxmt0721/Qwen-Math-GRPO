@@ -1,0 +1,15 @@
+name: qwen-math-win
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.12
+  - pip
+  - pip:
+      # Official Windows x64 wheel. Keep CUDA packages out of the Docker constraints.
+      - "torch @ https://download.pytorch.org/whl/cu129/torch-2.9.0%2Bcu129-cp312-cp312-win_amd64.whl"
+      - -r requirements-windows.txt
+variables:
+  PYTHONUTF8: "1"
+  PYTHONNOUSERSITE: "1"
+  TOKENIZERS_PARALLELISM: "false"

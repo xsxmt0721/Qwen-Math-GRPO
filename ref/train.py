@@ -1,32 +1,19 @@
-import torch
+import argparse
 import os
-from pathlib import Path
+
+import torch
 from datasets import Dataset
-from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig, TrainingArguments, TrainerCallback
+from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 from peft import LoraConfig
 from trl import SFTTrainer, SFTConfig
-from tqdm import tqdm
 
+from utils.config import load_env, log_dir as project_log_dir
 from utils.dataloader import DataLoader
 
-def _load_env(env_path: Path) -> dict:
-    env = {}
-    if not env_path.exists():
-        return env
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.split("#", 1)[0].strip()
-        value = value.strip().strip('"').strip("'")
-        env[key] = value
-    return env
 
 os.environ["WANDB_MODE"] = "offline"
 
-env = _load_env(Path(__file__).parent.parent / ".env")
+env = load_env()
 
 DATA_DIR: str = env.get("DATA_DIR", "/data")
 SPLIT_DIR: str = env.get("DATA_SPLIT_DIR", "/data_split")
@@ -35,7 +22,7 @@ MODEL_PATH: str = env.get("BASEMODEL_DIR", "")
 SAVE_PATH: str = env.get("REF_SAVE", "")
 
 class train_config:
-    log_dir = "/workspace/.runtime/logs/ref_train"
+    log_dir = project_log_dir("ref_train", runtime=True)
     
     cuda_use: bool = True
     batch_size: int = 2
@@ -60,12 +47,22 @@ class train_config:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--batch-size", type=int, default=train_config.batch_size)
+    parser.add_argument("--grad-accum-steps", type=int, default=train_config.grad_accum_steps)
+    parser.add_argument("--max-length", type=int, default=train_config.max_length)
+    args = parser.parse_args()
+    if min(args.batch_size, args.grad_accum_steps, args.max_length) < 1:
+        parser.error("Batch size, gradient accumulation and sequence length must be positive")
+    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
+        parser.error("Reference SFT requires a CUDA GPU with BF16 support")
+
     # 导入数据
     train_loader = DataLoader(
         data_dir=DATA_DIR,
         split_dir=SPLIT_DIR,
         data_type="SFT_TRAIN",
-        batch_size=train_config.batch_size,
+        batch_size=args.batch_size,
         shuffle=train_config.shuffle,
         transform=train_config.transform,
         transform_all_ans=train_config.transform_all_ans,
@@ -83,9 +80,7 @@ if __name__ == "__main__":
     )
     
     train_dataset = Dataset.from_list(train_loader.data)
-    train_answers = train_loader.ans
     val_dataset = Dataset.from_list(val_loader.data)
-    val_answers = val_loader.ans
 
     # 加载模型
     compute_dtype = torch.bfloat16 # A5000 支持 BF16
@@ -126,14 +121,14 @@ if __name__ == "__main__":
         logging_steps=train_config.log_step,
         learning_rate=train_config.learning_rate,
         num_train_epochs=train_config.epochs,
-        per_device_train_batch_size=train_config.batch_size,
-        gradient_accumulation_steps=train_config.grad_accum_steps,
+        per_device_train_batch_size=args.batch_size,
+        gradient_accumulation_steps=args.grad_accum_steps,
         per_device_eval_batch_size=train_config.eval_batch_size,
         eval_strategy="epoch",
         save_strategy="epoch",
         bf16=True,
         gradient_checkpointing=True,
-        max_seq_length=train_config.max_length,
+        max_seq_length=args.max_length,
         packing=True,
         dataset_kwargs={"add_special_tokens": False},
     )

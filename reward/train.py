@@ -11,12 +11,13 @@ from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 from tqdm import tqdm
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
+from utils.config import load_env, log_dir as project_log_dir
 from reward.dataloader import BatchLoader, DataLoader
 from reward.utils import build_reward_prompt
 
 
 class train_config:
-    log_dir = "/workspace/logs/prm_logs/v1"
+    log_dir = project_log_dir("prm_logs/v1")
     
     device = "cuda"         # "cuda" 或 "cpu" 或 "auto"
 
@@ -59,22 +60,6 @@ class train_config:
 
     seed = 42
     shuffle = True
-
-
-def _load_env(env_path: Path) -> dict:
-    env = {}
-    if not env_path.exists():
-        return env
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.split("#", 1)[0].strip()
-        value = value.strip().strip('"').strip("'")
-        env[key] = value
-    return env
 
 
 def _set_seed(seed: int) -> None:
@@ -217,7 +202,7 @@ def _get_gpu_mem_pct() -> float:
 
 if __name__ == "__main__":
     # 加载环境变量
-    env = _load_env(Path(__file__).parent.parent / ".env")
+    env = load_env()
 
     _set_seed(train_config.seed)
     

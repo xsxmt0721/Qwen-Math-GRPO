@@ -2,4 +2,5 @@
 .idea
 .vscode
 .runtime
+.env.windows
 **/__pycache__

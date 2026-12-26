@@ -9,27 +9,14 @@ from datasets import Dataset
 from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer, BitsAndBytesConfig
 
+from utils.config import load_env, log_dir as project_log_dir
 from utils.dataloader import DataLoader
 from ref.metrics import resolve_adapter, score, summarize
 
-def _load_env(env_path: Path) -> dict:
-    env = {}
-    if not env_path.exists():
-        return env
-    for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.split("#", 1)[0].strip()
-        value = value.strip().strip('"').strip("'")
-        env[key] = value
-    return env
 
 os.environ["WANDB_MODE"] = "offline"
 
-env = _load_env(Path(__file__).parent.parent / ".env")
+env = load_env()
 
 DATA_DIR: str = env.get("DATA_DIR", "/data")
 SPLIT_DIR: str = env.get("DATA_SPLIT_DIR", "/data_split")
@@ -38,7 +25,7 @@ MODEL_PATH: str = env.get("BASEMODEL_DIR", "")
 SAVE_DIR: str = env.get("REF_SAVE", "")
 
 class eval_config:
-    log_dir = "/workspace/.runtime/logs/ref_eval"
+    log_dir = project_log_dir("ref_eval", runtime=True)
     
     cuda_use: bool = True
     eval_batch_size: int = 16
@@ -60,7 +47,10 @@ if __name__ == "__main__":
     parser.add_argument("--split", choices=["SFT_VAL", "TEST"], default="SFT_VAL")
     parser.add_argument("--checkpoint", default=env.get("REF_CHECKPOINT"))
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--batch-size", type=int, default=eval_config.eval_batch_size)
     args = parser.parse_args()
+    if args.batch_size < 1:
+        parser.error("Batch size must be positive")
     SAVE_PATH = resolve_adapter(SAVE_DIR, args.checkpoint)
     print(f"Using SFT adapter: {SAVE_PATH}")
     # Each raw row corresponds to one prediction, in original split order.
@@ -68,7 +58,7 @@ if __name__ == "__main__":
         data_dir=DATA_DIR,
         split_dir=SPLIT_DIR,
         data_type=args.split,
-        batch_size=eval_config.eval_batch_size,
+        batch_size=args.batch_size,
         shuffle=False,
         transform=eval_config.transform,
         transform_all_ans=False,
@@ -126,12 +116,13 @@ if __name__ == "__main__":
     flush_every = 25
     buffer = []
     with output_path.open("w", encoding="utf-8") as f:
-        for start in tqdm(range(0, len(val_dataset), eval_config.eval_batch_size)):
-            end = min(start + eval_config.eval_batch_size, len(val_dataset))
+        for start in tqdm(range(0, len(val_dataset), args.batch_size)):
+            end = min(start + args.batch_size, len(val_dataset))
             prompts = prompts_all[start:end]
             inputs = tokenizer(
                 prompts,
                 return_tensors="pt",
+                return_token_type_ids=False,
                 padding=True,
                 add_special_tokens=False,
             )

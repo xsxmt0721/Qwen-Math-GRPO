@@ -9,25 +9,8 @@ from tqdm import tqdm
 
 from datasets import Dataset
 
+from utils.config import load_env
 from reward.utils import build_negative_samples
-
-
-def _load_env(env_path: Path) -> Dict[str, str]:
-	env: Dict[str, str] = {}
-	if not env_path.exists():
-		return env
-	for raw_line in env_path.read_text(encoding="utf-8").splitlines():
-		line = raw_line.strip()
-		if not line or line.startswith("#") or "=" not in line:
-			continue
-		key, value = line.split("=", 1)
-		key = key.strip()
-		value = value.strip()
-		if "#" in value:
-			value = value.split("#", 1)[0].rstrip()
-		value = value.strip().strip("\"").strip("'")
-		env[key] = value
-	return env
 
 
 def _load_json_list(path: Path) -> List[dict]:
@@ -70,10 +53,10 @@ class DataLoader:
 
 	def __init__(self, repo_root: Path | None = None, filter_think: bool = False) -> None:
 		self.repo_root = repo_root or Path(__file__).resolve().parents[1]
-		self.split_root = self.repo_root / "logs" / "data_split"
+		self.env = load_env(self.repo_root / ".env")
+		self.split_root = Path(self.env.get("DATA_SPLIT_DIR") or self.repo_root / "logs" / "data_split")
 		self.meta_path = self.split_root / "SPLIT_META.json"
 		self.filter_think = filter_think
-		self.env = _load_env(self.repo_root / ".env")
 		data_dir_value = self.env.get("DATA_DIR")
 		if not data_dir_value:
 			raise ValueError("DATA_DIR is missing in .env")
@@ -202,7 +185,6 @@ class DataLoader:
 		val_dataset = Dataset.from_list(normalize_rows(val_rows))
 
 		return train_dataset, val_dataset, meta_summary
-
 
 
 class BatchLoader:
